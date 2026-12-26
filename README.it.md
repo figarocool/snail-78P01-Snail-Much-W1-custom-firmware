@@ -8,7 +8,6 @@ e un'**interfaccia propria in stile PSP**: la XMB in orizzontale per giochi e co
 la modalità telefono in verticale per chiamate e messaggi.
 
 <p align="center">
-  <img src="docs/images/phone-front.jpg" height="420" alt="Il 78P01 con un gioco nativo">
   <img src="docs/images/phone-home.png" height="420" alt="Modalità telefono">
 </p>
 

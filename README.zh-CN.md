@@ -7,7 +7,6 @@
 **PSP 风格界面**：横屏 XMB 用于游戏和媒体，竖屏电话模式用于通话和短信。
 
 <p align="center">
-  <img src="docs/images/phone-front.jpg" height="420" alt="78P01 正在运行原生游戏">
   <img src="docs/images/phone-home.png" height="420" alt="电话模式">
 </p>
 

@@ -8,7 +8,6 @@ sold as 78Dian), the MediaTek MT6592 phone with console controls. It runs
 media, and a portrait phone mode for calls and messages.
 
 <p align="center">
-  <img src="docs/images/phone-front.jpg" height="420" alt="The 78P01 running a native game">
   <img src="docs/images/phone-home.png" height="420" alt="Phone mode">
 </p>
 
