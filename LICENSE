@@ -1,0 +1,109 @@
+LICENZA D'USO NON COMMERCIALE / NON-COMMERCIAL LICENSE / 非商业使用许可
+PSP Phone OS per MUCH Snail W1 / 78P01 / 78Dian
+Copyright (c) 2026 figarocool (https://github.com/figarocool)
+
+=============== ITALIANO (testo di riferimento) ===============
+
+1. Uso gratuito sui propri telefoni. Chiunque può installare e usare questo
+   firmware gratuitamente sui telefoni di sua proprietà. Può anche copiarlo,
+   studiarlo, modificarlo e distribuirlo gratis, senza scopo di lucro.
+
+2. Condizioni. Ogni copia, anche modificata, deve contenere questa licenza e il
+   nome dell'autore, e deve essere distribuita gratuitamente alle stesse
+   condizioni. Le modifiche vanno indicate.
+
+3. Uso commerciale vietato. Nessuno può usare questo firmware a livello
+   commerciale o a scopo di lucro senza un accordo scritto con l'autore. È uso
+   commerciale, per esempio: vendere il firmware; vendere telefoni con il
+   firmware già installato; farsi pagare per installarlo; inserirlo in un
+   prodotto o servizio a pagamento; ricavarne un guadagno anche indiretto.
+
+4. Royalty. Chi vuole farne un uso commerciale deve contattare l'autore PRIMA,
+   ottenere il suo consenso scritto e concordare il pagamento delle royalty.
+   Chi lo usa commercialmente senza accordo viola questa licenza e deve
+   all'autore le royalty per l'uso fatto, oltre agli eventuali danni. Pagarle
+   dopo non rende autorizzato l'uso.
+
+5. Contatti. Aprire una segnalazione (issue) su
+   https://github.com/figarocool/snail-78P01-Snail-Much-W1-custom-firmware
+
+6. Cosa non è compreso. Questa licenza vale solo per il codice, la grafica e la
+   documentazione dell'autore. Le parti di altri mantengono la propria licenza,
+   che prevale su questa e non viene limitata: per esempio il kernel Linux con
+   le sue modifiche e i driver (GPL-2.0), PPSSPP con le sue modifiche
+   (GPL-2.0 o successiva), gli emulatori e le librerie. I file originali
+   MediaTek/Much e i marchi appartengono ai rispettivi titolari. L'elenco è in
+   THIRD-PARTY.md.
+
+7. Nessuna garanzia. Il firmware è fornito "così com'è". Installarlo può
+   cancellare dati o rendere il telefono inutilizzabile: chi lo installa lo fa
+   a proprio rischio. Nei limiti di legge, l'autore non risponde dei danni.
+
+8. Violazioni. Chi non rispetta queste condizioni perde i diritti concessi.
+
+========= ENGLISH (courtesy translation; the Italian text prevails) =========
+
+1. Free use on your own phones. Anyone may install and use this firmware free of
+   charge on phones they own. They may also copy, study, modify and distribute
+   it free of charge, on a non-profit basis.
+
+2. Conditions. Every copy, modified or not, must include this licence and the
+   author's name, and must be distributed free of charge under the same terms.
+   Changes must be stated.
+
+3. No commercial use. Nobody may use this firmware commercially or for profit
+   without a written agreement with the author. Commercial use includes, for
+   example: selling the firmware; selling phones with it pre-installed; charging
+   a fee to install it; including it in a paid product or service; using it for
+   any direct or indirect gain.
+
+4. Royalties. Anyone wishing to use it commercially must contact the author
+   FIRST, obtain written consent and agree on the payment of royalties. Anyone
+   who uses it commercially without an agreement is in breach of this licence
+   and owes the author royalties for that use, in addition to any damages.
+   Paying them afterwards does not make the use authorised.
+
+5. Contact. Open an issue at
+   https://github.com/figarocool/snail-78P01-Snail-Much-W1-custom-firmware
+
+6. Not covered. This licence applies only to the author's own code, graphics and
+   documentation. Parts by others keep their own licence, which prevails over
+   this one and is not restricted by it: for example the Linux kernel with its
+   changes and drivers (GPL-2.0), PPSSPP with its changes (GPL-2.0 or later),
+   the emulators and the libraries. Original MediaTek/Much files and trademarks
+   belong to their owners. See THIRD-PARTY.md.
+
+7. No warranty. The firmware is provided "as is". Installing it may erase data
+   or make the phone unusable: you install it at your own risk. To the extent
+   permitted by law, the author is not liable for damages.
+
+8. Breach. Anyone who does not comply with these terms loses the rights granted.
+
+=============== 简体中文（仅供参考；以意大利文文本为准） ===============
+
+1. 在自己的手机上免费使用。任何人都可以在自己拥有的手机上免费安装和使用本固件，
+   也可以在非营利的前提下免费复制、研究、修改和分发。
+
+2. 条件。每一份副本（无论是否修改）都必须附带本许可和作者姓名，并以相同条件免费
+   分发。所作的修改必须注明。
+
+3. 禁止商业使用。未与作者签订书面协议，任何人不得将本固件用于商业或营利目的。
+   商业使用包括但不限于：出售本固件；出售预装本固件的手机；收费代刷；将其纳入
+   付费产品或服务；以任何直接或间接方式从中获利。
+
+4. 版税。希望进行商业使用者必须事先联系作者，取得书面同意并商定版税。未经协议
+   擅自商业使用即违反本许可，须就该使用向作者支付版税，并承担可能的损害赔偿。
+   事后付款并不使该使用变为已获授权。
+
+5. 联系方式。请在以下地址提交 issue：
+   https://github.com/figarocool/snail-78P01-Snail-Much-W1-custom-firmware
+
+6. 不包括的内容。本许可仅适用于作者本人的代码、图形和文档。第三方部分保留其各自的
+   许可，该许可优先于本许可且不受其限制，例如：Linux 内核及其修改和驱动
+   （GPL-2.0）、PPSSPP 及其修改（GPL-2.0 或更高版本）、各模拟器和库。
+   MediaTek/Much 的原始文件及商标归其各自所有者所有。详见 THIRD-PARTY.md。
+
+7. 无担保。本固件按“原样”提供。安装可能导致数据丢失或手机无法使用，风险由安装者
+   自行承担。在法律允许的范围内，作者不对任何损失负责。
+
+8. 违约。不遵守上述条件者，将丧失所授予的权利。

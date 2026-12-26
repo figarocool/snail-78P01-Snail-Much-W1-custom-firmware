@@ -61,7 +61,7 @@ void _start(void) {
     say(pcm_fd < 0 ? "UI_AUDIO closed=1\n" : "UI_AUDIO closed=0\n");
 
     /* 1. A game that ends by itself must bring us back without any PPSSPP screen. */
-    gs_session(fd, fb, "/system/ppsspp/PPSSPPSDL", "/t/cpu_alu.prx");
+    gs_session(fd, fb, "/system/ppsspp/PPSSPPSDL", "/t/cpu_alu.prx", 1);
     say("RUN1_END\n");
 
     /* 2. Orientation: text demo, one frame. */
@@ -73,7 +73,7 @@ void _start(void) {
         tap(167, 500);
         sc1(248, 0);
     }
-    gs_session(fd, fb, "/system/ppsspp/PPSSPPSDL", "/t/HelloWorldPSP.pbp");
+    gs_session(fd, fb, "/system/ppsspp/PPSSPPSDL", "/t/HelloWorldPSP.pbp", 1);
     say("RUN2_END\n");
 
     /* 3. A running 3D demo: HOME -> dialog on our fbdev, Cerchio -> back, HOME+SI -> quit. */
@@ -95,7 +95,7 @@ void _start(void) {
         tap(167, 500);
         sc1(248, 0);
     }
-    gs_session(fd, fb, "/system/ppsspp/PPSSPPSDL", "/t/cube.pbp");
+    gs_session(fd, fb, "/system/ppsspp/PPSSPPSDL", "/t/cube.pbp", 1);
     say("RUN3_END\n");
 
     /* 4. Game audio: PSPSDK polyphonic sample through SDL2 -> alsa-lib plug -> DL1. */
@@ -105,7 +105,7 @@ void _start(void) {
         tap(167, 500);
         sc1(248, 0);
     }
-    gs_session(fd, fb, "/system/ppsspp/PPSSPPSDL", "/t/polyphonic.elf");
+    gs_session(fd, fb, "/system/ppsspp/PPSSPPSDL", "/t/polyphonic.elf", 1);
     say("RUN4_END\n");
     sleep_ms(3000); /* let the driver power off after the last close */
     int status = 0;

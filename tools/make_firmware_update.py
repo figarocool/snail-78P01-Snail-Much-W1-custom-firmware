@@ -31,9 +31,10 @@ def sha256_tail(path: Path, offset: int) -> str:
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--output", type=Path, default=ROOT / "release/PSPPhone-update.PUP78")
+    p.add_argument("--system", type=Path, default=ROOT / "release/system-pspphone.img")
     a = p.parse_args()
     boot = ROOT / "release/boot-pspphone.img"
-    system = ROOT / "release/system-pspphone.img"
+    system = a.system
     for path in (boot, system):
         if not path.is_file():
             raise SystemExit(f"Build the firmware first; missing {path}")
