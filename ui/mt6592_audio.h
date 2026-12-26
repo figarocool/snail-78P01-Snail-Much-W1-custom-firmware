@@ -23,7 +23,7 @@
 static volatile uint32_t *pwrap_mmio = (volatile uint32_t *)0;
 static int audio_ok = 0;          /* ALSA card present */
 static int audio_dma_running = 0; /* last write accepted by a running stream */
-static int audio_vol = 5;         /* 0..7 (7 = MAX); 5 = stock headset gain */
+static int audio_vol = 6;         /* 0 = mute, 1..8 = the eight codec gains */
 static int audio_spk_on = 1;      /* 1 = speaker amp on, 0 = headphones only */
 
 static int pcm_fd = -1;
@@ -91,15 +91,32 @@ static void au_ctl_write(const char *name, long value) {
     sc1(6, fd);
 }
 
+/* Read back a mixer control (the volume rocker may have changed it). */
+static int au_ctl_read(const char *name) {
+    int fd = (int)sc3(5, (long)"/dev/snd/controlC0", 0 /* O_RDONLY */, 0);
+    if (fd < 0) return -1;
+    static struct snd_ctl_elem_value v;
+    au_zero(&v, sizeof(v));
+    v.id.iface = SNDRV_CTL_ELEM_IFACE_MIXER;
+    for (int i = 0; name[i] && i < (int)sizeof(v.id.name) - 1; i++) v.id.name[i] = (unsigned char)name[i];
+    long r = sc3(54, fd, SNDRV_CTL_IOCTL_ELEM_READ, (long)&v);
+    sc1(6, fd);
+    if (r < 0) return -1;
+    return (int)v.value.integer.value[0];
+}
+
 static void audio_gpio119_speaker(int on) {
     audio_spk_on = on ? 1 : 0;
     au_ctl_write("Speaker Playback Switch", audio_spk_on);
 }
 
+static void bt_master_volume(int level);
+
 static void audio_apply_hw_volume(void) {
     if (audio_vol < 0) audio_vol = 0;
-    if (audio_vol > 7) audio_vol = 7;
+    if (audio_vol > 8) audio_vol = 8;
     au_ctl_write("Master Playback Volume", audio_vol);
+    bt_master_volume(audio_vol);
 }
 
 static void hw_mask_set(struct snd_pcm_hw_params *p, int param, unsigned bit) {

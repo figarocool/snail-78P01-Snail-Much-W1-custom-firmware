@@ -157,6 +157,14 @@ static void bt_audio_write_conf(const char *mac) {
     bt_strcpy(bt_audio_mac, mac, sizeof(bt_audio_mac));
 }
 
+/* Coalesce rocker repeats while bluealsa-cli is busy. */
+static int bt_volume_pending;
+static void bt_master_volume(int level) {
+    if (!bt_audio_pcm[0]) return;
+    bt_vol = level * 100 / 8;
+    bt_volume_pending = 1;
+}
+
 /* bluez-alsa volume is 0..127 */
 static void bt_apply_volume(void) {
     if (!bt_audio_pcm[0] || bt_job_pid > 0) return;
@@ -170,11 +178,12 @@ static void bt_apply_volume(void) {
     bt_cat(&o, e, " ");
     bt_cat(&o, e, vs);
     bt_cat(&o, e, " 2>&1");
-    bt_job_start(BJ_NONE, cmd);
+    bt_volume_pending = !bt_job_start(BJ_NONE, cmd);
 }
 
 static void bt_volume_step(void) {
-    bt_vol = bt_vol >= 100 ? 0 : bt_vol + 10;
+    bt_vol = bt_vol >= 100 ? 0 : (bt_vol / 10 + 1) * 10;
+    bt_volume_pending = 1;
     bt_apply_volume();
 }
 
@@ -281,6 +290,7 @@ static void draw_bt_status_icon(uint16_t *dst, int x, int y) {
 
 static void bt_poll(void) {
     if (bt_job_pid <= 0 && bt_audio_pcm[0]) {
+        if (bt_volume_pending) { bt_apply_volume(); return; }
         /* still connected? bluez-alsa drops the PCM when the headphones go */
         unsigned now = now_ms();
         if ((int)(now - bt_check_at) >= 0) {
@@ -349,7 +359,7 @@ static void bt_poll(void) {
             bt_state = BST_CONNECTED;
             bt_msg = has_pcm ? "CUFFIE CONNESSE: AUDIO IN CUFFIA" : "DISPOSITIVO CONNESSO (NON AUDIO)";
             bt_check_at = now_ms() + 5000u;
-            if (has_pcm) bt_apply_volume();
+            if (has_pcm) { bt_master_volume(audio_vol); bt_apply_volume(); }
         } else {
             bt_state = BST_IDLE;
             bt_msg = "ABBINAMENTO NON RIUSCITO";

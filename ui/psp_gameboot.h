@@ -142,14 +142,14 @@ static void play_psp_gameboot(int fbfd, uint16_t *fb) {
         if (logo_a > 0) gb_draw_psp_logo(frame_buf, LW / 2, LH / 2, logo_a);
 
         blit_fb(fbfd, fb);
-        for (int s = 0; s < 3; s++) { mt6592_audio_pump(); sleep_ms(10); }
+        for (int s = 0; s < 3; s++) { mt6592_audio_pump(); input_wait_ms(10); }
     }
 
     /* Clear screen to pure black, finish any remaining gameboot WAV tail, and release ALSA PCM */
     for (int i = 0; i < PW * PH; i++) frame_buf[i] = 0;
     blit_fb(fbfd, fb);
     if (custom_wav) {
-        for (int t = 0; t < 140 && wav_map; t++) { mt6592_audio_pump(); sleep_ms(10); }
+        for (int t = 0; t < 140 && wav_map; t++) { mt6592_audio_pump(); input_wait_ms(10); }
         wav_close();
     }
     snd_samples_left = 0;
@@ -199,7 +199,7 @@ static void play_native_gameboot(int fbfd, uint16_t *fb) {
         blit_fb(fbfd, fb);
         for (int tick = 0; tick < 3; ++tick) {
             mt6592_audio_pump();
-            sleep_ms(10);
+            input_wait_ms(10);
         }
     }
     for (int i = 0; i < PW * PH; ++i) frame_buf[i] = 0;

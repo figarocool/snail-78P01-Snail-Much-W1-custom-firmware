@@ -1050,9 +1050,9 @@ def install_video_player():
     run(
         f"/usr/lib/llvm-18/bin/clang --target=armv7-alpine-linux-musleabihf "
         f"--sysroot={SYSROOT} -mcpu=cortex-a7 -O2 -DPSP_VIDEO_FFMPEG -DPSP_VIDEO_GLES2 "
-        f"-I{ROOT}/emu/sdl2-install/include/SDL2 -L{ROOT}/emu/sdl2-install/lib "
+        f"-I{ROOT}/emu/sdl2-install/include/SDL2 -L{ROOT}/emu/sdl2-install/lib -I{SYSROOT}/usr/include/libdrm "
         f"--ld-path=/usr/lib/llvm-15/bin/ld.lld -Wl,-rpath,/system/lib "
-        f"{ROOT}/tools/psp_media.c -lSDL2 -lGLESv2 -lavformat -lavcodec -lavutil -lswresample -lswscale -lm -o {exe}"
+        f"{ROOT}/tools/psp_media.c -lSDL2 -ldrm -lGLESv2 -lavformat -lavcodec -lavutil -lswresample -lswscale -lm -o {exe}"
     )
     install_system_libraries(elf_needed(exe))
     audio_exe = os.path.join(STAGE_SYS, "bin/psp_audio")

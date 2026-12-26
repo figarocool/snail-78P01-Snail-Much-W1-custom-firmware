@@ -123,7 +123,7 @@ res = {k: stats(v) for k, v in snaps.items()}
 for k, v in res.items():
     print(f"snap {k}: nonblack={v[0]} white={v[1]} colors={v[2]}")
 for l in text.splitlines():
-    if re.search(r"FB0_|RUN\d_END|PSPPHONE|INSMOD_FAIL|/dev/dri|Kiosk|SELF-POWERDOWN|EGL|GLES|Error|error|mt6592-afe|UI_AUDIO|sim DL|ALSA|audio", l):
+    if re.search(r"SIDE_KEYS_|FB0_|RUN\d_END|PSPPHONE|INSMOD_FAIL|/dev/dri|Kiosk|SELF-POWERDOWN|EGL|GLES|Error|error|mt6592-afe|UI_AUDIO|sim DL|ALSA|audio", l):
         print("  " + l.strip()[:160])
 
 same = lambda a, b: open(snaps[a], "rb").read() == open(snaps[b], "rb").read()
@@ -133,7 +133,7 @@ def energy(dl):
     return max(((int(f), int(e)) for f, e in m), default=(0, 0), key=lambda x: x[1])
 dl1, dl2 = energy(1), energy(2)
 print(f"audio DL1 (PPSSPP) frames={dl1[0]} energy={dl1[1]}; DL2 (UI) frames={dl2[0]} energy={dl2[1]}")
-ok = ("FB0_OK" in text and all(f"RUN{i}_END" in text for i in (1, 2, 3, 4))
+ok = ("SIDE_KEYS_PASS" in text and "FB0_OK" in text and all(f"RUN{i}_END" in text for i in (1, 2, 3, 4))
       and "UI_AUDIO ok=1" in text and "UI_AUDIO closed=1" in text and "ALSA lib control" not in text and dl2[0] > 20000 and dl2[1] > 0      # UI tone reached DL2
       and dl1[0] > 44100 and dl1[1] > 0                                  # game audio reached DL1
       and text.count("display taken back (set 0, crtc 0)") >= 2 and "pageflip" not in text

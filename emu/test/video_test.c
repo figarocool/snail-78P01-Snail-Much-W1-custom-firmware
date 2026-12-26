@@ -13,6 +13,35 @@ static void set_pin(int pin, int v) {
 static void tap(int pin, int wait_before) { sleep_ms(wait_before); set_pin(pin, 1); sleep_ms(150); set_pin(pin, 0); }
 static void snap(const char *name) { say("SNAP "); say(name); say("\n"); sleep_ms(1500); }
 
+/* Exercise both directions against the real ALSA control in simulate mode. */
+static int test_side_keys(void) {
+    unsigned now = 100;
+    audio_vol = 0;
+    audio_apply_hw_volume();
+    volume_sample(0, now);
+    for (int pass = 0; pass < 2; pass++) {
+        int dir = pass ? -1 : 1, key = pass ? 2 : 1;
+        for (int step = 1; step <= 8; step++) {
+            now += step == 2 ? 420 : 120;
+            volume_sample(key, now);
+            int want = pass ? 8 - step : step;
+            if (au_ctl_read("Master Playback Volume") != want) return 0;
+            volume_sample(key, now + 10);
+            if (audio_vol != want) return 0;
+        }
+        volume_sample(key, now += 420);
+        if (audio_vol != (dir > 0 ? 8 : 0)) return 0;
+        volume_sample(0, ++now);
+    }
+    audio_vol = 6;
+    audio_apply_hw_volume();
+    return power_sample(1, 0) == POWER_NONE && power_sample(0, 100) == POWER_NONE &&
+           power_sample(1, 200) == POWER_NONE && power_sample(0, 250) == POWER_SHORT &&
+           power_sample(1, 300) == POWER_NONE && power_sample(-1, 900) == POWER_NONE &&
+           power_sample(1, 1799) == POWER_NONE && power_sample(1, 1800) == POWER_LONG &&
+           power_sample(1, 2200) == POWER_NONE && power_sample(0, 2300) == POWER_NONE;
+}
+
 void _start(void) {
     long a = sc6(192, 0, 4096, 3, 0x21 /* MAP_SHARED|MAP_ANONYMOUS */, -1, 0);
     gpio_base = (volatile uint8_t *)a;
@@ -25,6 +54,7 @@ void _start(void) {
     /* 0. Firmware UI sound on DL2 (raw ALSA), then the PCM must close when quiet. */
     init_sin(); /* done by the real UI in _start */
     mt6592_audio_init(-1);
+    say(test_side_keys() ? "SIDE_KEYS_PASS\n" : "SIDE_KEYS_FAIL\n");
     say(audio_ok ? "UI_AUDIO ok=1\n" : "UI_AUDIO ok=0\n");
     audio_play_tone(880, 1320, 700, 9000);
     for (int t = 0; t < 250; t++) { mt6592_audio_pump(); sleep_ms(12); }

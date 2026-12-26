@@ -164,7 +164,7 @@ static int gs_wait_press(const int *pins, int n) {
             if (v && !prev[i]) return pins[i];
             prev[i] = v;
         }
-        sleep_ms(15);
+        input_wait_ms(15);
     }
 }
 
@@ -335,7 +335,7 @@ static int gs_call_prompt(int fbfd, uint16_t *fb, const uint16_t *bg,
             }
             prev[i] = v;
         }
-        sleep_ms(15);
+        input_wait_ms(15);
     }
     ringer_end();
     is_portrait = saved_portrait;
@@ -701,6 +701,7 @@ static int gs_run(int fbfd, uint16_t *fb, long pid, int ufd, int game, int *stat
     int bl_off = 0, bl_swallow = 0, bl_paused = 0;
     for (;;) {
         if (sc4(114, pid, (long)&status, 1 /* WNOHANG */, 0) == pid) break;
+        enum power_event power = side_keys_poll(now_ms());
         {
             unsigned now = now_ms();
             int input = gs_any_input();
@@ -755,7 +756,7 @@ static int gs_run(int fbfd, uint16_t *fb, long pid, int ufd, int game, int *stat
         int vsh = gs_pressed(PSP_PIN_SELECT) && gs_pressed(PSP_PIN_START);
         int call = (tick & 15) == 0 && gs_call_pending(num, sizeof(num));
         if (bl_swallow) { home = home_prev; vsh = vsh_prev; } /* the wake press does nothing */
-        if (call || (home && !home_prev) || (vsh && !vsh_prev)) {
+        if (call || power == POWER_LONG || (home && !home_prev) || (vsh && !vsh_prev)) {
             if (bl_off) { bl_off = 0; hw_set_backlight_level(hw_bls_level); }
             /* gs_freeze needs the game running to hand over the display */
             if (bl_paused) { sc3(37, pid, 18 /* SIGCONT */, 0); bl_paused = 0; bl_swallow = 0; }
@@ -785,6 +786,8 @@ static int gs_run(int fbfd, uint16_t *fb, long pid, int ufd, int game, int *stat
                     p_log_call_missed(num);
                 }
                 /* r == 2: the main loop logs the missed call (md_missed_event) */
+            } else if (power == POWER_LONG) {
+                if (power_confirm()) power_action = VSH_SHUTDOWN;
             } else if (home && !home_prev) {
                 quit = gs_dialog(fbfd, fb, bg, "VUOI USCIRE DAL GIOCO?",
                                  (const char *)0, "SI", "NO", 1) == 0;

@@ -39,11 +39,11 @@ static const char *const ringtone_files[RINGTONE_COUNT] = {
 static const struct { signed char ring, vib, vol; } ring_profiles[8] = {
     { 1, -1, -1 }, /* NORMALE */
     { 0,  1, -1 }, /* RIUNIONE: vibration only */
-    { 1,  1,  7 }, /* IN AUTO: loud + vibration */
-    { 1,  1,  7 }, /* ESTERNO: loud + vibration */
+    { 1,  1,  8 }, /* IN AUTO: loud + vibration */
+    { 1,  1,  8 }, /* ESTERNO: loud + vibration */
     { 1, -1, -1 }, /* VIVAVOCE: answers on the loudspeaker */
     { 1, -1, -1 }, /* CASA */
-    { 1,  1,  3 }, /* UFFICIO: low + vibration */
+    { 1,  1,  4 }, /* UFFICIO: low + vibration */
     { 0,  0, -1 }, /* SILENZIOSO */
 };
 

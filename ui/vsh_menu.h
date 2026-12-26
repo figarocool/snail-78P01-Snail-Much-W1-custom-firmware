@@ -120,7 +120,7 @@ static int vsh_menu_run(int fbfd, uint16_t *fb, const uint16_t *bg, int in_game)
                 if (v && !prev[i]) { hit = pins[i]; prev[i] = v; break; }
                 prev[i] = v;
             }
-            sleep_ms(14);
+            input_wait_ms(14);
         }
 
         if (hit == 114) { sel = (sel + VSH_ROWS - 1) % VSH_ROWS; audio_play_xmb_click(); }

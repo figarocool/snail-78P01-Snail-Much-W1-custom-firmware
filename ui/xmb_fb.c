@@ -202,6 +202,16 @@ static void start_driver_update(void) {
 static volatile uint8_t *gpio_base = (volatile uint8_t *)0;
 static volatile uint32_t *wdt_base = (volatile uint32_t *)0;
 
+/* KP_MEM1 bit 0 is volume up. The stock kpd_pmic_rstkey_hal reports
+ * volume down (114) from MT6322 FCHRKEY_DEB. */
+static volatile uint8_t *kp_mmio;
+static unsigned vol_osd_until;
+static int vol_dirty;
+enum power_event { POWER_NONE, POWER_SHORT, POWER_LONG };
+static enum power_event side_keys_poll(unsigned now);
+static void input_wait_ms(int ms);
+static int power_confirm(void);
+
 static inline int gpio_read_raw(int pin) {
     uint32_t off = 0x500 + ((pin >> 4) << 4);
     uint32_t val = *(volatile uint32_t *)(gpio_base + off);
@@ -2110,7 +2120,7 @@ static void sv_wait_close(void) {
         int v = gs_pressed(167) || gs_pressed(92);
         if (v && !prev) break;
         prev = v;
-        wdt_disarm_and_kick(); mt6592_audio_pump(); sleep_ms(12);
+        wdt_disarm_and_kick(); mt6592_audio_pump(); input_wait_ms(12);
     }
 }
 
@@ -2188,7 +2198,7 @@ static void save_context_menu(int fd, uint16_t *fb) {
         }
         blit_fb(fd, fb);
         int hit = -1;
-        while (hit < 0) { for (int i = 0; i < 6; i++) { int v = gs_pressed(pins[i]); if (v && !old[i]) hit = pins[i]; old[i] = v; } wdt_disarm_and_kick(); mt6592_audio_pump(); sleep_ms(12); }
+        while (hit < 0) { for (int i = 0; i < 6; i++) { int v = gs_pressed(pins[i]); if (v && !old[i]) hit = pins[i]; old[i] = v; } wdt_disarm_and_kick(); mt6592_audio_pump(); input_wait_ms(12); }
         if (hit == 114) selected = (selected + S_COUNT - 1) % S_COUNT;
         else if (hit == 82) selected = (selected + 1) % S_COUNT;
         else if (hit == 92) return;
@@ -2287,7 +2297,7 @@ static void game_info_panel(int fd, uint16_t *fb) {
         int v = gs_pressed(167) || gs_pressed(92);
         if (v && !prev) break;
         prev = v;
-        wdt_disarm_and_kick(); mt6592_audio_pump(); sleep_ms(12);
+        wdt_disarm_and_kick(); mt6592_audio_pump(); input_wait_ms(12);
     }
 }
 
@@ -2308,7 +2318,7 @@ static void ps1_resume_menu(int fd, uint16_t *fb) {
         }
         blit_fb(fd, fb);
         int hit = -1;
-        while (hit < 0) { for (int i = 0; i < 6; i++) { int v = gs_pressed(pins[i]); if (v && !old[i]) hit = pins[i]; old[i] = v; } wdt_disarm_and_kick(); mt6592_audio_pump(); sleep_ms(12); }
+        while (hit < 0) { for (int i = 0; i < 6; i++) { int v = gs_pressed(pins[i]); if (v && !old[i]) hit = pins[i]; old[i] = v; } wdt_disarm_and_kick(); mt6592_audio_pump(); input_wait_ms(12); }
         if (hit == 114) selected = (selected + 2) % 3;
         else if (hit == 82) selected = (selected + 1) % 3;
         else if (hit == 92) return;
@@ -2348,7 +2358,7 @@ static void game_context_menu(int fd, uint16_t *fb) {
         }
         blit_fb(fd,fb);
         int hit=-1;
-        while(hit<0){ for(int i=0;i<6;i++){int v=gs_pressed(pins[i]); if(v&&!old[i]) hit=pins[i]; old[i]=v;} wdt_disarm_and_kick(); mt6592_audio_pump(); sleep_ms(12); }
+        while(hit<0){ for(int i=0;i<6;i++){int v=gs_pressed(pins[i]); if(v&&!old[i]) hit=pins[i]; old[i]=v;} wdt_disarm_and_kick(); mt6592_audio_pump(); input_wait_ms(12); }
         if(hit==114) selected=(selected+R_COUNT-1)%R_COUNT; else if(hit==82) selected=(selected+1)%R_COUNT;
         else if(hit==92) return;
         else if(hit==167){
@@ -2428,7 +2438,7 @@ static void play_native_preview(const char *path) {
                 break;
             }
             wdt_disarm_and_kick();
-            sleep_ms(25);
+            input_wait_ms(25);
         }
     }
     sc1(10, (long)clip);
@@ -2906,13 +2916,44 @@ static int is_video_file(const char *path) {
     return 0;
 }
 
+/* The D-pad shortcuts in the player also change the shared ALSA control. */
+static void media_sync_volume(void) {
+    int v = au_ctl_read("Master Playback Volume");
+    if (v >= 0 && v <= 8 && v != audio_vol && !ringer_active) {
+        audio_vol = v;
+        bt_master_volume(v);
+        vol_dirty = 1;
+    }
+}
+
 /* An incoming call while a media player or the camera runs: stop it (video
  * players save their position on SIGTERM) so the main loop shows the call. */
-static int media_call_poll(long pid, int *status) {
+static int media_session_poll(long pid, int *status) {
     static unsigned next;
     unsigned now = now_ms();
+    if (side_keys_poll(now) == POWER_LONG) {
+        /* The video thread drops DRM master before it stops. A second
+         * SIGSTOP on timeout could leave a late handoff frozen after cancel. */
+        int cooperative = sc3(33, (long)"/tmp/psp-video-display", 0, 0) == 0;
+        if (sc2(37, pid, cooperative ? 10 /* SIGUSR1 */ : 19 /* SIGSTOP */) < 0) return 0;
+        for (;;) {
+            long r = sc4(114, pid, (long)status, 3 /* WUNTRACED|WNOHANG */, 0);
+            if (r == pid) { if ((*status & 255) != 0x7f) return 1; break; }
+            if (r < 0 && r != -4 /* EINTR */) return 1;
+            wdt_disarm_and_kick();
+            sleep_ms(10);
+        }
+        fb_take_display(g_fbfd);
+        if (power_confirm()) {
+            gs_end(pid, status);
+            kpoc_power_off();
+            return 1;
+        }
+        gs_resume(pid);
+    }
     if ((int)(now - next) < 0) return 0;
     next = now + 100u;
+    media_sync_volume();
     md_poll(now);
     if (!md_ringing) return 0;
     gs_end(pid, status);
@@ -2986,16 +3027,18 @@ static void music_wait_player(long pid, int resumed) {
     for (;;) {
         if (sc4(114, pid, (long)&st, 1, 0) == pid) { music_bg_pid = 0; music_bg_name[0] = 0; break; }
         wdt_disarm_and_kick();
-        if (media_call_poll(pid, &st)) { music_bg_pid = 0; music_bg_name[0] = 0; break; }
+        if (media_session_poll(pid, &st)) { music_bg_pid = 0; music_bg_name[0] = 0; break; }
         /* the marker of the previous background run may linger a moment */
         if ((!resumed || now_ms() - t0 > 300) && music_bg_marker()) { music_bg_pid = pid; break; }
         sleep_ms(30);
     }
+    media_sync_volume();
     if (!music_bg_pid) sc1(10, (long)MUSIC_BG_FILE);
     init_gpio_baseline();
 }
 
 static void launch_video_file(const char *path) {
+    sc1(10, (long)"/tmp/psp-video-display");
     music_bg_stop();
     pcm_close();
     mt6592_set_cpu_clk(opt_cpu_game);
@@ -3023,7 +3066,7 @@ static void launch_video_file(const char *path) {
         unsigned last = now_ms();
         while (sc4(114, pid, (long)&status, 1, 0) != pid) {
             wdt_disarm_and_kick();
-            if (media_call_poll(pid, &status)) break;
+            if (media_session_poll(pid, &status)) break;
             unsigned now = now_ms();
             if (now - last >= 1000) {
                 last = now;
@@ -3046,6 +3089,8 @@ static void launch_video_file(const char *path) {
             sleep_ms(30);
         }
     }
+    sc1(10, (long)"/tmp/psp-video-display");
+    media_sync_volume();
     mt6592_set_cpu_clk(opt_cpu_xmb);
     restore_display_after_game();
     init_gpio_baseline();
@@ -3097,7 +3142,7 @@ static void handle_submenu_confirm(void) {
     } else if (cur_cat == 0 && cur_item == 6) {
         if (sub_sel == 0) opt_tones = !opt_tones;
         else if (sub_sel == 1) audio_gpio119_speaker(!audio_spk_on);
-        else if (sub_sel == 2) { audio_vol = (audio_vol + 1) % 8; audio_apply_hw_volume(); audio_play_xmb_confirm(); }
+        else if (sub_sel == 2) { audio_vol = (audio_vol + 1) % 9; audio_apply_hw_volume(); audio_play_xmb_confirm(); }
         else if (sub_sel == 3) audio_play_boot_chime();
         else if (sub_sel == 4) { opt_ringtone = (opt_ringtone + 1) % RINGTONE_COUNT; ringer_preview(); }
         else if (sub_sel == 5) { p_profile = (p_profile + 1) % 8; if (ringer_profile_vib()) hw_vibrate_pulse(3); }
@@ -3157,7 +3202,7 @@ static void handle_submenu_confirm(void) {
         }
         if (pid > 0) {
             int st = 0;
-            while (sc4(114, pid, (long)&st, 1, 0) != pid) { wdt_disarm_and_kick(); sleep_ms(30); }
+            while (sc4(114, pid, (long)&st, 1, 0) != pid) { wdt_disarm_and_kick(); if (media_session_poll(pid, &st)) break; sleep_ms(30); }
         }
         init_gpio_baseline();
     } else if (cur_cat == 2 && file_count > 0 && sub_sel < file_count) {
@@ -3244,6 +3289,7 @@ typedef struct {
     int32_t mobile_data;               /* SIM data on/off (modem_ctl.h), default on */
     uint32_t ring_modes;               /* ringer.h ring_mode[], 4 bits per profile */
     int32_t wa_widget;                 /* wa_notify.h: 0 icon only, 1 widgets */
+    int32_t volume_scale;              /* 8 = mute plus eight codec gains */
 } psp_cfg_t;
 
 static void cfg_save(void) {
@@ -3251,7 +3297,7 @@ static void cfg_save(void) {
                     opt_tones, opt_vibrate, opt_airplane, p_profile, p_call_line, net_mode, net_ip_ver, net_static_preset, p_bat_pct,
                     chg_pc_limit, chg_cur_code, is_portrait, opt_ntp, opt_key_unlock,
                     opt_cpu_xmb, opt_cpu_game, opt_gpu_clk, opt_fps_mode, opt_screensaver,
-                    opt_ppsspp_speed, opt_ppsspp_frameskip, opt_ringtone, md_data_enabled, ring_modes_pack(), opt_wa_widget };
+                    opt_ppsspp_speed, opt_ppsspp_frameskip, opt_ringtone, md_data_enabled, ring_modes_pack(), opt_wa_widget, 8 };
     const char *path = persist_mounted ? "/persist/pspphone.cfg" : "/mnt/internal/pspphone.cfg";
     int fd = (int)sc3(5, (long)path, 1 | 64 | 512, 0644);
     if (fd >= 0) { sc3(4, fd, (long)&c, sizeof(c)); sc1(6, fd); }
@@ -3312,7 +3358,12 @@ static void cfg_load(void) {
         if (c.theme >= 0 && c.theme < NUM_THEMES) cur_theme = c.theme;
         if (c.wallpaper >= 0 && c.wallpaper < 6) p_wallpaper = c.wallpaper;
         orient_mode = c.orient ? 1 : 0;
-        if (c.vol >= 0 && c.vol < 8) { audio_vol = c.vol; audio_apply_hw_volume(); }
+        /* Older configs stored a raw 0..7 codec gain, including at the minimum. */
+        int old_scale = n < (long)sizeof(c) || c.volume_scale != 8;
+        if (c.vol >= 0 && c.vol <= (old_scale ? 7 : 8)) {
+            audio_vol = c.vol + old_scale;
+            audio_apply_hw_volume();
+        }
         if (c.bls >= 0 && c.bls < 5) hw_set_backlight_level(c.bls);
         opt_tones = c.tones ? 1 : 0;
         opt_vibrate = c.vibr ? 1 : 0;
@@ -3336,6 +3387,106 @@ static unsigned now_ms(void) {
     long ts[2] = {0, 0};
     sc3(263, 1, (long)ts, 0); /* ARM clock_gettime(CLOCK_MONOTONIC) */
     return (unsigned)ts[0] * 1000u + ts[1] / 1000000;
+}
+
+/* Both PMIC keys are hardware-debounced. Require an initial release so the
+ * key used to boot the phone cannot immediately open the power dialog. */
+static enum power_event power_sample(int down, unsigned now) {
+    static int armed, held, fired;
+    static unsigned start;
+    if (down < 0) return POWER_NONE;
+    if (!down) {
+        enum power_event event = POWER_NONE;
+        if (held && !fired) event = now - start >= 1500u ? POWER_LONG : POWER_SHORT;
+        held = fired = 0;
+        armed = 1;
+        return event;
+    }
+    if (!armed) return POWER_NONE;
+    if (!held) { start = now; held = 1; }
+    if (!fired && now - start >= 1500u) {
+        fired = 1;
+        return POWER_LONG;
+    }
+    return POWER_NONE;
+}
+
+static void volume_sample(int keys, unsigned now) {
+    static int released, held;
+    static unsigned repeat;
+    released |= ~keys & 3;
+    keys &= released;
+    int dir = keys == 1 ? 1 : keys == 2 ? -1 : 0;
+    if (dir && (dir != held || (int)(now - repeat) >= 0)) {
+        if (!ringer_active) {
+            /* The player's D-pad can have changed the mixer since the last poll. */
+            int current = au_ctl_read("Master Playback Volume");
+            if (current >= 0 && current <= 8) audio_vol = current;
+        }
+        int level = audio_vol + dir;
+        if (level >= 0 && level <= 8) {
+            audio_vol = level;
+            audio_apply_hw_volume();
+            if (ringer_active) ringer_saved_vol = level;
+            vol_dirty = 1;
+        }
+        vol_osd_until = now + 1600u;
+        repeat = now + (dir != held ? 420u : 120u);
+    }
+    if (!dir && vol_dirty) { cfg_save(); vol_dirty = 0; }
+    held = dir;
+}
+
+static enum power_event side_keys_poll(unsigned now) {
+    static unsigned last, bt_last;
+    if (now - last < 10u) return POWER_NONE;
+    last = now;
+    uint16_t status;
+    int valid = pmic_read_checked(pwrap_mmio, 0x142, &status);
+    int down = valid && !(status & 4);
+    int up = kp_mmio && !(*(volatile uint16_t *)(kp_mmio + 4) & 1);
+    if (valid || !pwrap_mmio) volume_sample(up | (down << 1), now);
+    if (bt_audio_pcm[0] && now - bt_last >= 100u) {
+        bt_last = now;
+        bt_poll();
+    }
+    return power_sample(valid ? !(status & 2) : -1, now);
+}
+
+/* Modal menus and application supervisors keep servicing the physical rocker. */
+static void input_wait_ms(int ms) {
+    if (side_keys_poll(now_ms()) == POWER_LONG && !firmware_update_active && power_confirm())
+        kpoc_power_off();
+    sleep_ms(ms);
+}
+
+/* PSP-style volume overlay, drawn after the current screen is blitted. The
+ * screen region is saved and restored so frame_buf stays clean. */
+static void xmb_volume_osd(int fd, uint16_t *fb, unsigned now) {
+    if (!vol_osd_until) return;
+    if ((int)(now - vol_osd_until) >= 0) { vol_osd_until = 0; return; }
+    if (display_mode == DISPLAY_OFF) return;   /* screen off: no overlay */
+    enum { OW = 470, OH = 74 };
+    const int ox = ((is_portrait ? PW : LW) - OW) / 2, oy = 92;
+    static uint16_t saved[OW * OH];
+    int row = is_portrait ? PW : -1, col = is_portrait ? 1 : PW;
+    uint16_t *origin = frame_buf + (is_portrait ? oy * PW + ox : ox * PW + PW - 1 - oy);
+    for (int y = 0; y < OH; y++)
+        for (int x = 0; x < OW; x++) saved[y * OW + x] = origin[y * row + x * col];
+    fill_rect(frame_buf, ox, oy, OW, OH, 8, 16, 34, 220);
+    draw_border(frame_buf, ox, oy, OW, OH, 2, 88, 178, 255, 235);
+    draw_text(frame_buf, ox + 22, oy + 14, "VOLUME", 2, 165, 220, 255, 245);
+    for (int i = 0; i < 8; i++) {
+        int bx = ox + 140 + i * 37;
+        if (i < audio_vol) fill_rect(frame_buf, bx, oy + 21, 29, 32, 92, 202, 255, 245);
+        else fill_rect(frame_buf, bx, oy + 21, 29, 32, 24, 42, 70, 215);
+        draw_border(frame_buf, bx, oy + 21, 29, 32, 1, 118, 178, 228, 195);
+    }
+    char num[2] = { (char)('0' + audio_vol), 0 };
+    draw_text(frame_buf, ox + OW - 44, oy + 23, num, 3, 235, 248, 255, 255);
+    blit_fb(fd, fb);
+    for (int y = 0; y < OH; y++)
+        for (int x = 0; x < OW; x++) origin[y * row + x * col] = saved[y * OW + x];
 }
 
 /* FAN5405 in host mode: if nobody writes TMR_RST for 32 s the chip reloads its
@@ -3441,15 +3592,68 @@ static void fan5405_keep_charging(unsigned now) {
     }
 }
 
-static int power_pressed(void) {
-    static int released;
-    uint16_t value;
-    /* Stock upmu_get_pwrkey_deb: register 0x142, bit 1, active low. */
-    if (!pmic_read_checked(pwrap_mmio, 0x142, &value)) return 0;
-    if (value & 2) { released = 1; return 0; }
-    int edge = released;
-    released = 0;
-    return edge;
+static int power_confirm(void) {
+    if (firmware_update_active) return 0;
+    /* A modal menu or a paused framebuffer app may not redraw on resume. */
+    long addr = sc6(192, 0, FB_BYTES, 3, 0x22 /* PRIVATE|ANONYMOUS */, -1, 0);
+    uint16_t *saved = addr < 0 && addr >= -4095 ? 0 : (uint16_t *)addr;
+    if (saved) memcpy(saved, g_fb ? g_fb : frame_buf, FB_BYTES);
+    int w = is_portrait ? PW : LW, h = is_portrait ? PH : LH;
+    int x = (w - 560) / 2, y = (h - 220) / 2;
+    static const int pins[] = {83, 81, 167, 92, GS_PIN_HOME};
+    int prev[5], tx, ty, prev_touch = ft5336_read(&tx, &ty);
+    for (int i = 0; i < 5; i++) prev[i] = gs_pressed(pins[i]);
+    int yes = 0, choice = -1, redraw = 1;
+    hw_set_backlight_level(hw_bls_level);
+    while (choice < 0) {
+        if (redraw) {
+            if (saved) memcpy(frame_buf, saved, FB_BYTES);
+            fill_rect(frame_buf, x, y, 560, 220, 12, 24, 44, 255);
+            draw_border(frame_buf, x, y, 560, 220, 2, 88, 178, 255, 255);
+            draw_text(frame_buf, x + 44, y + 34, "SPEGNERE LA CONSOLE?", 3, 255, 255, 255, 255);
+            for (int i = 0; i < 2; i++) {
+                int bx = x + 38 + i * 250;
+                fill_rect(frame_buf, bx, y + 94, 234, 64, 75, 146, 215, (i == 0 ? yes : !yes) ? 255 : 70);
+                draw_text(frame_buf, bx + 46, y + 115, i ? "ANNULLA" : "SPEGNI", 3, 255, 255, 255, 255);
+            }
+            draw_text(frame_buf, x + 45, y + 177, "X CONFERMA   O ANNULLA", 2, 185, 218, 245, 255);
+            blit_fb(g_fbfd, g_fb);
+            redraw = 0;
+        }
+        int touch = ft5336_read(&tx, &ty);
+        if (touch && !prev_touch) {
+            int lx = is_portrait ? tx : ty, ly = is_portrait ? ty : PW - 1 - tx;
+            if (ly >= y + 94 && ly < y + 158) {
+                if (lx >= x + 38 && lx < x + 272) choice = 1;
+                if (lx >= x + 288 && lx < x + 522) choice = 0;
+            }
+        }
+        prev_touch = touch;
+        for (int i = 0; i < 5; i++) {
+            int down = gs_pressed(pins[i]);
+            if (down && !prev[i]) {
+                if (i < 2) { yes = i == 0; redraw = 1; }
+                else choice = i == 2 && yes;
+            }
+            prev[i] = down;
+        }
+        unsigned now = now_ms();
+        side_keys_poll(now);
+        fan5405_keep_charging(now);
+        wdt_disarm_and_kick();
+        sleep_ms(15);
+    }
+    while (!choice && (ft5336_read(&tx, &ty) || gs_pressed(167) || gs_pressed(92) || gs_pressed(GS_PIN_HOME))) {
+        side_keys_poll(now_ms());
+        wdt_disarm_and_kick();
+        sleep_ms(15);
+    }
+    if (saved) {
+        memcpy(frame_buf, saved, FB_BYTES);
+        blit_fb(g_fbfd, g_fb);
+        sc2(91, addr, FB_BYTES);
+    }
+    return choice;
 }
 
 static void sec_lock_now(void);
@@ -3569,6 +3773,17 @@ void _start(void) {
         if (!(gaddr < 0 && gaddr > -4096)) gpio_base = (volatile uint8_t *)gaddr;
         long waddr = sc6(192, 0, 4096, 3, 1, mfd, 0x10007);
         if (!(waddr < 0 && waddr > -4096)) { wdt_base = (volatile uint32_t *)waddr; wdt_disarm_and_kick(); }
+        /* Side volume rocker on the MT6592 KP matrix: un-gate INFRA KP (bit 16
+         * of INFRA_PDN_CLR) and map the keypad registers at 0x10011000. */
+        long infa = sc6(192, 0, 4096, 3, 1, mfd, 0x10001);
+        if (!(infa < 0 && infa > -4096))
+            ((volatile uint32_t *)infa)[0x44 / 4] = (1u << 16);
+        long kpaddr = sc6(192, 0, 4096, 3, 1, mfd, 0x10011);
+        if (!(kpaddr < 0 && kpaddr > -4096)) {
+            kp_mmio = (volatile uint8_t *)kpaddr;
+            volatile uint16_t *ken = (volatile uint16_t *)(kp_mmio + 0x24);
+            if (!(*ken & 1u)) *ken = (uint16_t)(*ken | 1u); /* LK normally leaves KP_EN on */
+        }
         /* Power on VGP1 (2.8V) on MT6322 PMIC for FT5336 touchscreen */
         pmic_enable_vgp1(mfd);
         /* Map MT6592 I2C0 (0x11007000), I2C1 (0x11008000), I2C2 (0x11009000) for direct PIO */
@@ -3895,9 +4110,13 @@ void _start(void) {
         int touching = physical_touching || remote_touching;
         int touch_edge = remote_touching || (physical_touching && !prev_touch);
         unsigned now = now_ms();
-        int power = power_pressed();
+        enum power_event power = side_keys_poll(now);
         int consume_input = display_mode != DISPLAY_ACTIVE || power;
-        if (power) {
+        if (power == POWER_LONG && !firmware_update_active) {
+            set_display(DISPLAY_ACTIVE, now);
+            if (power_confirm()) kpoc_power_off();
+            last_activity = now_ms();
+        } else if (power == POWER_SHORT) {
             set_display(display_mode == DISPLAY_OFF ? DISPLAY_ACTIVE : DISPLAY_OFF, now);
         } else if (touch_edge && display_mode == DISPLAY_LOCK) {
             set_display(DISPLAY_ACTIVE, now);
@@ -4239,6 +4458,7 @@ void _start(void) {
         else if (p_screen == PS_BROWSER) { p_render_browser(tick); blit_fb(fd, fb); }
         else render_xmb_landscape(fd, fb, tick);
         draw_firmware_update_overlay(fd, fb);
+        xmb_volume_osd(fd, fb, now);
 
         tick = (tick + 2) & 255;
         for (int slice = 0; slice < 3; slice++) { sleep_ms(11); mt6592_audio_pump(); }

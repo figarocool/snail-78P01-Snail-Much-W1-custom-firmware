@@ -924,7 +924,7 @@ static void p_fm_action_menu(void) {
             }
             prev_t = t;
             wdt_disarm_and_kick();
-            sleep_ms(12);
+            input_wait_ms(12);
         }
         if (hit == 114 || hit == 83) selected = (selected + n - 1) % n;
         else if (hit == 82 || hit == 81) selected = (selected + 1) % n;
@@ -1045,7 +1045,7 @@ static void p_fm_launch_media(const char *mode, const char *path) {
     if (pid > 0 && music) { music_wait_player(pid, 0); return; }
     if (pid > 0) {
         int st = 0;
-        while (sc4(114, pid, (long)&st, 1, 0) != pid) { wdt_disarm_and_kick(); sleep_ms(30); }
+        while (sc4(114, pid, (long)&st, 1, 0) != pid) { wdt_disarm_and_kick(); if (media_session_poll(pid, &st)) break; sleep_ms(30); }
     }
     init_gpio_baseline();
 }
@@ -2272,7 +2272,7 @@ static void hw_launch_camera(void) {
         int st = 0;
         while (sc4(114, pid, (long)&st, 1, 0) != pid) {
             wdt_disarm_and_kick();
-            if (media_call_poll(pid, &st)) break;
+            if (media_session_poll(pid, &st)) break;
             sleep_ms(30);
         }
         restore_display_after_game();
@@ -2311,9 +2311,9 @@ static int p_settings_rows_for_tab(int tab, const char **labels, const char **va
         labels[6] = "VOLUME CUFFIE BT"; vals[6] = bt_vol_str() + 18;
         return 7;
     } else if (tab == 3) {
-        static const char *const vstr[8] = {"0 (MIN)","1","2","3","4","5","6 (ALTO)","7 (MAX)"};
+        static const char *const vstr[] = {"0 (MUTO)","1","2","3","4","5","6","7","8 (MAX)"};
         labels[0] = "PROFILO AUDIO";    vals[0] = p_profiles[p_profile];
-        labels[1] = "VOLUME HW";        vals[1] = vstr[audio_vol & 7];
+        labels[1] = "VOLUME HW";        vals[1] = vstr[audio_vol];
         labels[2] = "USCITA AUDIO";     vals[2] = audio_spk_on ? "SPEAKER" : "CUFFIE";
         labels[3] = "VIBRAZIONE HW";    vals[3] = opt_vibrate ? "ON" : "OFF";
         labels[4] = "TONI TASTI";       vals[4] = opt_tones ? "ON" : "OFF";
@@ -2453,7 +2453,7 @@ static void ussd_popup(void) {
         }
         if (done) { audio_play_xmb_back(); break; }
         wdt_disarm_and_kick();
-        sleep_ms(20);
+        input_wait_ms(20);
     }
     md_ussd_event = 0;
 }
@@ -2474,7 +2474,7 @@ static void sim_pb_copy_ui(void) {
         if (now - start > 60000u) { md_pb_state = 10; md_pb_err = "LA SIM NON RISPONDE"; break; }
         sim_pb_screen("LETTURA RUBRICA SIM...", "CONTO I POSTI LIBERI E I NOMI GIA PRESENTI");
         wdt_disarm_and_kick();
-        sleep_ms(30);
+        input_wait_ms(30);
     }
     if (md_pb_state != 6) { launch_msg = md_pb_err[0] ? md_pb_err : "RUBRICA SIM NON LEGGIBILE"; return; }
 
@@ -2567,7 +2567,7 @@ static void p_settings_activate(int tab, int row) {
             p_profile = (p_profile + 1) % 8;
             if (ringer_profile_vib()) hw_vibrate_pulse(3); /* feedback for vibrating profiles */
         }
-        else if (row == 1) { audio_vol = (audio_vol + 1) % 8; audio_apply_hw_volume(); audio_play_xmb_confirm(); }
+        else if (row == 1) { audio_vol = (audio_vol + 1) % 9; audio_apply_hw_volume(); audio_play_xmb_confirm(); }
         else if (row == 2) audio_gpio119_speaker(!audio_spk_on);
         else if (row == 3) { opt_vibrate = !opt_vibrate; if (opt_vibrate) hw_vibrate_pulse(3); }
         else if (row == 4) opt_tones = !opt_tones;
@@ -3729,7 +3729,7 @@ static int xmb_opt_menu(const char *title, const char *const *labels, int n) {
             was_touch = t;
             mt6592_audio_pump();
             wdt_disarm_and_kick();
-            sleep_ms(12);
+            input_wait_ms(12);
         }
         if (hit == 114) { sel = (sel + n - 1) % n; audio_play_xmb_click(); }
         else if (hit == 82) { sel = (sel + 1) % n; audio_play_xmb_click(); }

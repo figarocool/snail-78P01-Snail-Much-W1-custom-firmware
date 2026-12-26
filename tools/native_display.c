@@ -1,12 +1,10 @@
 /* Hand the KMS display back to the firmware while a native SDL game is paused. */
 #include <SDL.h>
-#include <SDL_syswm.h>
+#include "kms_pause.h"
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <unistd.h>
-#include <xf86drm.h>
-#include <xf86drmMode.h>
 
 /* Allow the same preload for dynamic homebrew that does not use SDL. */
 #pragma weak SDL_GetWindowWMInfo
@@ -36,37 +34,7 @@ static void handoff_display(SDL_Window *window)
     if (!handoff_requested) return;
     handoff_requested = 0;
 
-    SDL_SysWMinfo info;
-    SDL_VERSION(&info.version);
-    if (!window || !SDL_GetWindowWMInfo(window, &info) || info.subsystem != SDL_SYSWM_KMSDRM) {
-        raise(SIGSTOP);
-        return;
-    }
-
-    int fd = info.info.kmsdrm.drm_fd;
-    drmModeRes *resources = drmModeGetResources(fd);
-    drmModeCrtc *crtc = NULL;
-    uint32_t connector = 0;
-    for (int i = 0; resources && i < resources->count_connectors; i++) {
-        drmModeConnector *output = drmModeGetConnector(fd, resources->connectors[i]);
-        if (!output) continue;
-        drmModeEncoder *encoder = output->encoder_id ? drmModeGetEncoder(fd, output->encoder_id) : NULL;
-        if (encoder && encoder->crtc_id) crtc = drmModeGetCrtc(fd, encoder->crtc_id);
-        drmModeFreeEncoder(encoder);
-        connector = output->connector_id;
-        drmModeFreeConnector(output);
-        if (crtc && crtc->mode_valid && crtc->buffer_id) break;
-        drmModeFreeCrtc(crtc);
-        crtc = NULL;
-    }
-    drmModeFreeResources(resources);
-
-    int released = drmDropMaster(fd) == 0;
-    raise(SIGSTOP);
-    if (released && drmSetMaster(fd) == 0 && crtc)
-        drmModeSetCrtc(fd, crtc->crtc_id, crtc->buffer_id, crtc->x, crtc->y,
-                       &connector, 1, &crtc->mode);
-    drmModeFreeCrtc(crtc);
+    kms_pause_window(window);
 }
 
 void SDL_RenderPresent(SDL_Renderer *renderer)

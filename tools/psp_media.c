@@ -98,6 +98,19 @@ static void draw_border(int x, int y, int w, int h, int t, int r, int g, int b, 
 #define MEDIA_BG_FILE "/tmp/psp_music_bg"
 static int media_bg, media_bg_ok, media_paused_now;
 static volatile int media_fg_req;
+
+/* The firmware handles the rocker while this process owns the display. */
+#define VOL_OSD_W 470
+#define VOL_OSD_H 74
+#define VOL_OSD_X ((LW - VOL_OSD_W) / 2)
+#define VOL_OSD_Y 92
+static unsigned vol_osd_until;
+static int vol_level = 6;
+
+static unsigned now_ms(void);
+static void media_volume_poll(void);
+static int alsa_get_vol(void);
+static void media_vol_osd_draw(void);
 static char media_track[512];
 
 static void media_on_usr1(int sig) { (void)sig; media_fg_req = 1; }
@@ -119,6 +132,14 @@ static void media_set_track(const char *path) {
 
 static void blit_fb(void) {
     if (!fb_mem || media_bg) return;
+    static uint16_t osd_saved[VOL_OSD_W * VOL_OSD_H];
+    int osd = vol_osd_until && (int)(now_ms() - vol_osd_until) < 0;
+    if (osd) {
+        for (int y = 0; y < VOL_OSD_H; y++)
+            for (int x = 0; x < VOL_OSD_W; x++)
+                osd_saved[y * VOL_OSD_W + x] = frame_buf[(VOL_OSD_Y + y) * LW + VOL_OSD_X + x];
+        media_vol_osd_draw();
+    }
     /* Rotate 1280x720 landscape CW onto 720x1280 physical portrait panel:
      * px = (PW - 1) - ly, py = lx */
     for (int ly = 0; ly < LH; ly++) {
@@ -129,6 +150,11 @@ static void blit_fb(void) {
             *dst = src[lx];
             dst += PW;
         }
+    }
+    if (osd) {
+        for (int y = 0; y < VOL_OSD_H; y++)
+            for (int x = 0; x < VOL_OSD_W; x++)
+                frame_buf[(VOL_OSD_Y + y) * LW + VOL_OSD_X + x] = osd_saved[y * VOL_OSD_W + x];
     }
 }
 
@@ -179,6 +205,21 @@ static void draw_text(int x, int y, const char *s, int sc, int r, int g, int b, 
     }
 }
 
+/* PSP-style volume bar, overlaid on whatever screen is being shown. */
+static void media_vol_osd_draw(void) {
+    fill_rect(VOL_OSD_X, VOL_OSD_Y, VOL_OSD_W, VOL_OSD_H, 8, 16, 34, 220);
+    draw_border(VOL_OSD_X, VOL_OSD_Y, VOL_OSD_W, VOL_OSD_H, 2, 88, 178, 255, 235);
+    draw_text(VOL_OSD_X + 22, VOL_OSD_Y + 14, "VOLUME", 2, 165, 220, 255, 245);
+    for (int i = 0; i < 8; i++) {
+        int bx = VOL_OSD_X + 140 + i * 37;
+        if (i < vol_level) fill_rect(bx, VOL_OSD_Y + 21, 29, 32, 92, 202, 255, 245);
+        else fill_rect(bx, VOL_OSD_Y + 21, 29, 32, 24, 42, 70, 215);
+        draw_border(bx, VOL_OSD_Y + 21, 29, 32, 1, 118, 178, 228, 195);
+    }
+    char num[2] = { (char)('0' + vol_level), 0 };
+    draw_text(VOL_OSD_X + VOL_OSD_W - 44, VOL_OSD_Y + 23, num, 3, 235, 248, 255, 255);
+}
+
 /* ---- Direct 78P01 GPIO gamepad reader ---- */
 static volatile uint8_t *gpio_base = NULL;
 static uint8_t idle_gpio[200], prev_gpio[200];
@@ -214,16 +255,19 @@ static void gpio_init(void) {
 }
 
 static int poll_key(void) {
-    if (!gpio_base) return -1;
     if (media_bg) {
         if (!media_fg_req) return -1;          /* the XMB owns the keys */
         media_fg_req = 0;
         media_bg = 0;
         unlink(MEDIA_BG_FILE);
+        int v = alsa_get_vol();                /* XMB may have moved the rocker */
+        if (v >= 0) vol_level = v;
         /* keys held while coming back must not act on the player */
         for (int i = 0; i < 14; i++) prev_gpio[gpins[i]] = (uint8_t)gpio_read_raw(gpins[i]);
         return -1;
     }
+    media_volume_poll();
+    if (!gpio_base) return -1;
     for (int i = 0; i < 14; i++) {
         int pin = gpins[i];
         uint8_t v = (uint8_t)gpio_read_raw(pin);
@@ -251,21 +295,49 @@ static unsigned now_ms(void) {
 
 /* ---- Direct ALSA PCM (card 0 dev 0 = AFE DL1) + Volume mixer ---- */
 static int alsa_fd = -1;
-static int vol_level = 5; /* 0..7 */
 
 static void alsa_set_vol(int lvl) {
     if (lvl < 0) lvl = 0;
-    if (lvl > 7) lvl = 7;
-    vol_level = lvl;
+    if (lvl > 8) lvl = 8;
     int cfd = open("/dev/snd/controlC0", O_RDWR);
     if (cfd < 0) return;
     struct snd_ctl_elem_value v;
     memset(&v, 0, sizeof(v));
     v.id.iface = SNDRV_CTL_ELEM_IFACE_MIXER;
     strncpy((char *)v.id.name, "Master Playback Volume", sizeof(v.id.name) - 1);
-    v.value.integer.value[0] = lvl * 14;
-    ioctl(cfd, SNDRV_CTL_IOCTL_ELEM_WRITE, &v);
+    v.value.integer.value[0] = lvl;
+    if (ioctl(cfd, SNDRV_CTL_IOCTL_ELEM_WRITE, &v) >= 0) {
+        vol_level = lvl;
+        vol_osd_until = now_ms() + 1600u;
+    }
     close(cfd);
+}
+
+/* Current hardware level, so the player and the XMB never fight over it. */
+static int alsa_get_vol(void) {
+    int cfd = open("/dev/snd/controlC0", O_RDONLY);
+    if (cfd < 0) return -1;
+    struct snd_ctl_elem_value v;
+    memset(&v, 0, sizeof(v));
+    v.id.iface = SNDRV_CTL_ELEM_IFACE_MIXER;
+    strncpy((char *)v.id.name, "Master Playback Volume", sizeof(v.id.name) - 1);
+    int r = ioctl(cfd, SNDRV_CTL_IOCTL_ELEM_READ, &v);
+    close(cfd);
+    if (r < 0) return -1;
+    int lvl = (int)v.value.integer.value[0];
+    return (lvl >= 0 && lvl <= 8) ? lvl : -1;
+}
+
+static void media_volume_poll(void) {
+    static unsigned last;
+    unsigned now = now_ms();
+    if (now - last < 80u) return;
+    last = now;
+    int level = alsa_get_vol();
+    if (level >= 0 && level != vol_level) {
+        vol_level = level;
+        vol_osd_until = now + 1600u;
+    }
 }
 
 #if defined(PSP_VIDEO_FFMPEG) || defined(PSP_AUDIO_FFMPEG)
@@ -1033,7 +1105,13 @@ static int run_photo_viewer(const char *path) {
             need_draw = 0;
         }
 
+        unsigned before = vol_osd_until;
         int key = poll_key();
+        if (before != vol_osd_until) blit_fb();
+        if (vol_osd_until && (int)(now_ms() - vol_osd_until) >= 0) {
+            vol_osd_until = 0;
+            blit_fb();
+        }
         if (slideshow) {
             if (key == 92 || key == 3 || key == 6) break;
             if (key == 114 || key == 82) {             /* Up / Down: speed */
@@ -1103,6 +1181,10 @@ int main(int argc, char **argv) {
     fb_mem = (uint16_t *)mmap(NULL, PW * PH * 2, PROT_READ | PROT_WRITE, MAP_SHARED, fb_fd, 0);
     if (fb_mem == MAP_FAILED) { fb_mem = NULL; close(fb_fd); return 1; }
     gpio_init();
+    {
+        int v0 = alsa_get_vol();               /* start from the shared hardware level */
+        if (v0 >= 0) vol_level = v0;
+    }
     int rc = 0;
     if (strcmp(argv[1], "--music") == 0) {
 #ifdef PSP_AUDIO_FFMPEG

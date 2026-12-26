@@ -405,6 +405,11 @@ static int br_launch_webkit(const char *url) {
             break;
         }
         home_prev = home;
+        if (side_keys_poll(now_ms()) == POWER_LONG) {
+            sc3(37, -pid, 19 /* SIGSTOP */, 0);
+            if (power_confirm()) kpoc_power_off();
+            sc3(37, -pid, 18 /* SIGCONT */, 0);
+        }
         sleep_ms(12);
     }
 

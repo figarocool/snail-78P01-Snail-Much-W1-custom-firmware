@@ -15,6 +15,7 @@ static volatile sig_atomic_t video_stop;
 
 #ifdef PSP_VIDEO_GLES2
 #include "psp_video_gl.h"
+#include "kms_pause.h"
 #endif
 #include "psp_vdec_hw.h"
 
@@ -228,9 +229,29 @@ static void video_reset_audio(void)
     ioctl(alsa_fd, SNDRV_PCM_IOCTL_PREPARE, 0);
 }
 
+/* SIGUSR1 asks the video thread to yield its display to the firmware. Keep
+ * elapsed dialog time out of the media clock, including in software mode. */
+static void video_handoff(video_player *player)
+{
+    if (!media_fg_req) return;
+    media_fg_req = 0;
+    int paused = vid_paused;
+    vid_paused = 1;
+    unsigned start = now_ms();
+#ifdef PSP_VIDEO_GLES2
+    kms_pause_window(vgl.active ? vgl.win : NULL);
+#else
+    raise(SIGSTOP);
+#endif
+    player->wall_ms += now_ms() - start;
+    vid_paused = paused;
+}
+
 static void video_controls(video_player *player)
 {
+    video_handoff(player);
     unsigned now = now_ms();
+    int previous_volume = vol_level;
     int key = poll_key();
     static int dbg = -1;
     if (dbg < 0) dbg = getenv("PSP_VIDEO_DEBUG") != NULL;
@@ -277,7 +298,7 @@ static void video_controls(video_player *player)
             target = player->input->duration - AV_TIME_BASE;
         player->seek_request = target;
     }
-    if (key >= 0) {
+    if (key >= 0 || previous_volume != vol_level) {
         vid_osd = 1;
         vid_osd_until = now + 4000;
         video_refresh(player);
@@ -570,7 +591,7 @@ static int video_seek_av(video_player *player, int64_t target)
 
 static int video_io_interrupted(void *opaque)
 {
-    (void)opaque;
+    video_handoff(opaque);
     return video_stop != 0;
 }
 
@@ -586,8 +607,11 @@ static int run_av_video(const char *path)
 #ifdef PSP_VIDEO_GLES2
     vgl_init();
 #endif
+    FILE *marker = fopen("/tmp/psp-video-display", "w");
+    if (marker) fclose(marker);
     player.input = avformat_alloc_context();
     if (!player.input) goto done;
+    player.input->interrupt_callback.opaque = &player;
     player.input->interrupt_callback.callback = video_io_interrupted;
     av_dict_set(&options, "protocol_whitelist", "file", 0);
     if (avformat_open_input(&player.input, path, NULL, &options) < 0 ||
@@ -659,8 +683,12 @@ done:
 #else
         blit_fb();
 #endif
-        while (poll_key() < 0 && !video_stop) usleep(20000);
+        while (poll_key() < 0 && !video_stop) {
+            video_handoff(&player);
+            usleep(20000);
+        }
     }
+    unlink("/tmp/psp-video-display");
 #ifdef PSP_VIDEO_GLES2
     vgl_shutdown();
 #endif
